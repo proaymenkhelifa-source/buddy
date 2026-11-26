@@ -855,13 +855,17 @@
       <ol class="premium-steps">
         <li><strong data-i18n="premium.when1">Aujourd'hui</strong><span data-i18n="premium.step1">Tout est débloqué</span></li>
         <li><strong data-i18n="premium.when2">Jour 5</strong><span data-i18n="premium.step2">On te prévient</span></li>
-        <li><strong data-i18n="premium.when3">Jour 7</strong><span data-i18n="premium.step3">9,99 €/mois</span></li>
+        <li><strong data-i18n="premium.when3">Jour 7</strong><span id="premium-step3" data-i18n="premium.step3">9,99 €/mois</span></li>
       </ol>
       <button type="button" class="btn btn-primary btn-big btn-full" id="premium-start" data-i18n="premium.cta">Commencer mes 7 jours gratuits</button>
       <!-- Appli Google Play seulement (mode store) : pas encore d'abonnement possible dans l'appli -->
       <p class="premium-store" data-i18n="store.premiumSoon">Premium arrive bientôt dans l'appli.</p>
       <p class="premium-note" data-i18n="premium.cancel">Annule quand tu veux, en 2 clics</p>
+      <!-- Appli iPhone seulement : ce qu'Apple exige d'afficher pour un abonnement (prix, durée, renouvellement, liens) -->
+      <p class="iap-only iap-terms"><span id="iap-terms-price" data-i18n="iap.termsDefault">Buddy Premium, abonnement mensuel renouvelé automatiquement. Annulable à tout moment dans les réglages de ton compte Apple.</span>
+        <a href="/legal/conditions.html" target="_blank" data-i18n="iap.cgu">Conditions d'utilisation</a> · <a href="/legal/confidentialite.html" target="_blank" data-i18n="iap.privacy">Confidentialité</a></p>
       <button type="button" class="premium-free" id="premium-free" data-i18n="premium.free">Continuer gratuitement</button>
+      <button type="button" class="premium-free iap-only" id="premium-restore" data-i18n="iap.restore">Restaurer mes achats</button>
     </form>
   </dialog>
 
@@ -918,6 +922,7 @@
     <form method="dialog" id="delete-form">
       <h2 data-i18n="delete.title">Supprimer ton compte ?</h2>
       <p class="muted" data-i18n="delete.text">Tout sera effacé pour toujours : objectifs, tâches, suivi, conversations, badges. Personne ne pourra les récupérer, même pas toi.</p>
+      <p class="muted small hidden" id="delete-apple" data-i18n="delete.apple">Ton abonnement Apple ne s'arrête pas tout seul : annule-le dans Réglages &gt; [ton nom] &gt; Abonnements.</p>
       <label><span data-i18n-html="delete.confirm">Pour confirmer, écris <strong>SUPPRIMER</strong></span><input name="confirm" autocomplete="off" placeholder="SUPPRIMER" data-i18n-ph="delete.word"></label>
       <p class="form-error" id="delete-error"></p>
       <div class="dialog-actions">

@@ -22,6 +22,7 @@ import { startEmailScheduler, sendTestEmail, runEmailTick } from "./emails.js";
 import { sendPush, pushReady, apnsReady, vapidPublicKey } from "./push.js";
 import { installerPublications } from "./publications/routes.js";
 import { paymentsReady, TRIAL_DAYS, createCheckout, createPortal, subscriptionState, needsSync, cancelEverything } from "./stripe.js";
+import { applePurchase, appleNotification, appleExpired } from "./apple.js";
 
 // Sommes-nous en ligne sur Vercel ? (Vercel remplit tout seul cette variable)
 const ONLINE = Boolean(process.env.VERCEL);
@@ -192,6 +193,7 @@ async function loadAll(userId, today) {
       premiumUntil: profile?.premium_until || null,             // prochain paiement, ou fin de Premium si annulé
       cancelAtPeriodEnd: profile?.cancel_at_period_end || false,
       billing: Boolean(profile?.stripe_customer_id),            // a déjà un compte Stripe → bouton "Gérer mon abonnement"
+      store: profile?.store || null,                            // "apple" = abonné dans l'appli iPhone (voir apple.js)
     },
     // Les objectifs "brouillons" (en train d'être définis avec Buddy) sont rangés à part :
     // ils ne comptent nulle part (stats, e-mails, badges…), sauf sur la page Mes objectifs et pour Buddy.
@@ -321,9 +323,14 @@ const appUrlFor = (req) => (ONLINE ? process.env.APP_URL || "https://" + req.get
 
 // On redemande à Stripe où en est l'abonnement (au retour de Stripe, ou toutes les 6 h) et on le range dans le profil
 async function syncSubscription(userId, force = false) {
-  if (!paymentsReady) return;
   try {
     const raw = await planProfile(userId, true);
+    // Abonné dans l'appli iPhone : c'est Apple qui décide (apple.js), pas Stripe
+    if (raw?.store === "apple") {
+      if (appleExpired(raw)) await saveProfile(userId, { plan: "free", subscription_status: "canceled" });
+      return;
+    }
+    if (!paymentsReady) return;
     if (!needsSync(raw, force)) return;
     const { premium_until, ...state } = await subscriptionState(raw.stripe_customer_id);
     // Jamais abonné (paiement abandonné) : on garde son éventuel "Premium offert jusqu'au…"
@@ -344,6 +351,28 @@ app.post("/api/checkout", requireUser, async (req, res) => {
     res.json({ url });
   } catch (error) {
     fail(res, error, "err.payment");
+  }
+});
+
+// L'appli iPhone vient d'acheter (ou de restaurer) l'abonnement : la preuve signée par Apple → Premium
+app.post("/api/apple/purchase", requireUser, async (req, res) => {
+  if (typeof req.body.jws !== "string" || req.body.jws.length > 20000) return res.status(400).json({ error: tr(req, "err.payment") });
+  try {
+    const state = await applePurchase({ userId: req.user.id, jws: req.body.jws, supabase, saveProfile });
+    res.json({ ok: true, plan: state.plan });
+  } catch (error) {
+    fail(res, error, "err.payment");
+  }
+});
+
+// Apple nous prévient tout seul (renouvellement, annulation, remboursement…) : message signé par Apple, vérifié dans apple.js
+app.post("/api/apple/notifications", async (req, res) => {
+  try {
+    await appleNotification({ signedPayload: String(req.body.signedPayload || ""), supabase });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("🍏 Notification Apple refusée :", error.message);
+    res.status(400).json({ ok: false }); // Apple réessaiera plus tard
   }
 });
 

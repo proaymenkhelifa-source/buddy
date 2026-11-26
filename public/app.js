@@ -182,6 +182,12 @@ const STORE_MODE = (() => {
   } catch (e) { return NATIVE; }
 })();
 document.documentElement.classList.toggle("store-mode", STORE_MODE);
+// L'APPLI IPHONE : Premium s'achète avec le compte Apple (achats intégrés, voir apple.js côté serveur).
+// Le prix affiché est celui que donne Apple (dans la monnaie de la personne).
+const NativePurchases = nativePlugin("NativePurchases");
+const IAP = NATIVE && /iPad|iPhone|iPod|Mac/.test(navigator.userAgent) && Boolean(NativePurchases);
+const IAP_PRODUCT = "app.buddycoach.buddy.premium.monthly";
+document.documentElement.classList.toggle("iap", IAP);
 
 // =============================================================
 // D'OÙ VIENT LA PERSONNE ? (pour savoir quel réseau social amène des inscrits)
@@ -1273,7 +1279,7 @@ function renderSettings() {
   }
   // L'offre (Premium / gratuite), et l'abonnement s'il y en a un
   $("plan-status").textContent = planText();
-  $("plan-manage").classList.toggle("hidden", !(state.payments && state.profile.billing));
+  $("plan-manage").classList.toggle("hidden", !((state.payments && state.profile.billing) || (IAP && state.profile.store === "apple")));
   $("plan-open").classList.toggle("hidden", Boolean(state.payments && isSubscribed(state.profile)));
   setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 
@@ -1296,6 +1302,7 @@ function renderSettings() {
 $("delete-account").addEventListener("click", () => {
   $("delete-form").reset();
   $("delete-error").textContent = "";
+  $("delete-apple").classList.toggle("hidden", state.profile.store !== "apple"); // Apple : on ne peut pas l'arrêter à sa place
   $("delete-dialog").showModal();
 });
 $("delete-form").addEventListener("submit", async (event) => {
@@ -2683,6 +2690,7 @@ function showPremium(reason = null) {
   $("premium-free").textContent = t(reason ? "premium.later" : "premium.free");
   // Essai gratuit déjà utilisé (déjà abonné une fois) : le bouton annonce directement le prix
   $("premium-start").textContent = t(state?.payments && state.profile.subscriptionStatus ? "premium.go" : "premium.cta");
+  if (IAP) showApplePrice();
   drawIcons();
   return new Promise((resolve) => {
     premiumDone = resolve;
@@ -2693,6 +2701,15 @@ async function choosePlan(plan) {
   const dialog = $("premium-dialog");
   const short = dialog.classList.contains("short");
   dialog.close();
+  // Appli iPhone : Premium = la fenêtre d'achat d'Apple
+  if (plan === "premium" && IAP) {
+    if (await buyWithApple()) {
+      const done = premiumDone;
+      premiumDone = null;
+      return done?.(plan);
+    }
+    plan = "free"; // achat annulé : on continue en gratuit
+  }
   // Paiements branchés : Premium = la page de paiement de Stripe (on y part, la suite se passe au retour)
   if (plan === "premium" && (state?.payments || STORE_MODE)) {
     if (await startCheckout()) return;
@@ -2994,6 +3011,65 @@ function showStoresNotice() {
 }
 $("launch-more").addEventListener("click", () => { $("launch-dialog").close(); showPremium(); });
 
+// --- Appli iPhone : l'abonnement Premium acheté avec le compte Apple ---
+// Le prix vient d'Apple (ex. "9,99 €"), affiché dans la frise et sous le bouton
+let applePrice = null;
+async function showApplePrice() {
+  try {
+    if (!applePrice) {
+      const { products } = await NativePurchases.getProducts({ productIdentifiers: [IAP_PRODUCT], productType: "subs" });
+      applePrice = products?.[0]?.priceString || null;
+    }
+    if (!applePrice) return;
+    $("premium-step3").textContent = t("iap.perMonth", { price: applePrice });
+    $("iap-terms-price").textContent = t("iap.terms", { price: applePrice });
+  } catch (e) {
+    console.error("Prix Apple indisponible :", e);
+  }
+}
+// La preuve d'achat signée par Apple → le serveur la vérifie et active Premium
+async function sendAppleProof(transaction) {
+  if (!transaction?.jwsRepresentation) return false;
+  const result = await api("POST", "/api/apple/purchase", { jws: transaction.jwsRepresentation }).catch(() => ({}));
+  return result.ok && result.plan === "premium";
+}
+async function buyWithApple() {
+  try { localStorage.setItem("buddy-plan-asked", "1"); } catch (e) {}
+  try {
+    // appAccountToken = le numéro du compte Buddy : Apple le garde avec l'abonnement
+    const transaction = await NativePurchases.purchaseProduct({ productIdentifier: IAP_PRODUCT, productType: "subs", quantity: 1, appAccountToken: session?.user?.id });
+    if (!(await sendAppleProof(transaction))) throw new Error("preuve refusée");
+    await refresh();
+    toast(t("premium.welcome"));
+    haptic("success");
+    return true;
+  } catch (e) {
+    const cancelled = /cancel|annul/i.test(String(e?.message || e));
+    toast(t(cancelled ? "premium.cancelled" : "err.payment"), cancelled ? undefined : "error");
+    return false;
+  }
+}
+// "Restaurer mes achats" (obligatoire chez Apple) : un abonnement déjà payé avec ce compte Apple
+async function restoreApple() {
+  try {
+    await NativePurchases.restorePurchases();
+    const { purchases } = await NativePurchases.getPurchases({ productType: "subs", onlyCurrentEntitlements: true });
+    let restored = false;
+    for (const p of purchases || []) if (p.productIdentifier === IAP_PRODUCT) restored = (await sendAppleProof(p)) || restored;
+    if (restored) {
+      $("premium-dialog").close();
+      await refresh();
+      const done = premiumDone;
+      premiumDone = null;
+      done?.("premium");
+    }
+    toast(t(restored ? "iap.restored" : "iap.nothing"));
+  } catch (e) {
+    toast(t("err.payment"), "error");
+  }
+}
+$("premium-restore").addEventListener("click", restoreApple);
+
 // Ouvre la page de paiement sécurisée de Stripe. Renvoie false si elle n'a pas pu s'ouvrir.
 async function startCheckout() {
   if (STORE_MODE) return false; // appli Google Play : pas de paiement Stripe (voir STORE_MODE)
@@ -3010,6 +3086,7 @@ async function startCheckout() {
 
 // "Gérer mon abonnement" (Paramètres) : la page de Stripe pour changer de carte, voir ses factures ou annuler
 $("plan-manage").addEventListener("click", async () => {
+  if (IAP && state.profile.store === "apple") return NativePurchases.manageSubscriptions().catch(() => toast(t("err.payment"), "error"));
   const result = await api("POST", "/api/billing-portal", {}).catch(() => ({}));
   if (result.url) location.href = result.url;
   else toast(result.error || t("err.payment"), "error");

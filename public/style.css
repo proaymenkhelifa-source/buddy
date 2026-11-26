@@ -1582,6 +1582,16 @@ html:has(dialog[open]) { overflow: hidden; }
 .store-mode .premium-store { display: block; }
 .store-mode #plans, .store-mode #trial-pill, .store-mode #premium-start, .store-mode .premium-steps,
 .store-mode .premium-note, .store-mode .premium-trial, .store-mode #plan-manage, .store-mode .get-app { display: none !important; }
+/* Appli iPhone : l'abonnement s'achète avec Apple (achats intégrés) → on réaffiche le bouton, la frise et le prix */
+.iap-only { display: none; }
+.store-mode.iap #premium-start { display: flex !important; }
+.store-mode.iap .premium-steps { display: grid !important; }
+.store-mode.iap .dialog.premium.short .premium-steps { display: none !important; }
+.store-mode.iap #plan-manage:not(.hidden) { display: inline-flex !important; }
+.store-mode.iap .premium-store { display: none; }
+.iap .iap-only { display: block; }
+.iap-terms { margin: 4px 0 0; font-size: 0.72rem; line-height: 1.45; color: var(--muted); text-align: center; }
+.iap-terms a { color: var(--link); }
 
 /* ---------- 18. RETOUCHES (8 octobre) ---------- */
 /* Formulaires à 2 colonnes : chaque case reste dans sa colonne (Safari sur iPad élargissait le champ "Heure") */
