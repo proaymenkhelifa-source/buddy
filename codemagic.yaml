@@ -29,9 +29,10 @@ workflows:
         script: npm run sync
       - name: Appliquer les profils de signature
         script: xcode-project use-profiles --project ios/App/App.xcodeproj
-      # Apple refuse deux envois avec le même numéro : on prend le compteur de Codemagic (1, 2, 3… toujours plus grand)
-      - name: Numéro de version (compteur des fabrications Codemagic)
-        script: cd ios/App && agvtool new-version -all $BUILD_NUMBER
+      # Apple refuse deux envois avec le même numéro : on prend le compteur de Codemagic + 100
+      # (l'historique Codemagic a été remis à zéro en novembre 2026 alors qu'Apple avait déjà reçu le n° 10)
+      - name: Numéro de version (compteur des fabrications Codemagic + 100)
+        script: cd ios/App && agvtool new-version -all $(($BUILD_NUMBER + 100))
       - name: Fabriquer l'appli (.ipa)
         script: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
     artifacts:
